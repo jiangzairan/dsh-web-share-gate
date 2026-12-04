@@ -1,0 +1,48 @@
+Copyright (c) 2026 jiangzairan. All rights reserved.
+版权所有 © 2026 jiangzairan，保留所有权利。
+
+DSH Web Share Gate（以下简称"本软件"）为作者个人自用项目，**不是开源软件**。
+本许可仅授予浏览权，不授予任何使用许可。
+
+一、允许的行为
+
+1. 在 GitHub 平台上浏览、阅读本仓库的源代码；
+2. 通过 GitHub 的 Fork 功能在本平台内创建副本（该副本同样受本许可约束），
+   以及在本地 clone 本仓库用于阅读代码。
+
+二、禁止的行为
+
+未经版权所有者事先书面许可，任何人不得：
+
+1. 使用、运行、复制、修改、合并、发布、分发、再许可或销售本软件或其任何部分；
+2. 将本软件或其任何部分用于商业或非商业目的（包括但不限于部署、二次开发、
+   集成到其他产品、对外提供服务）；
+3. 基于本软件创建衍生作品；
+4. 移除或更改本软件中的任何版权声明、作者署名或许可声明。
+
+三、无担保
+
+本软件按"现状"（AS IS）提供，不附带任何明示或暗示的担保，包括但不限于对
+适销性、特定用途适用性和非侵权性的担保。在任何情况下，作者均不对因本软件
+或本软件的使用或其他交易所产生的任何索赔、损害或其他责任承担责任，无论是
+在合同诉讼、侵权行为还是其他方面。
+
+四、其他
+
+如需获得使用授权，请联系版权所有者。
+
+---
+
+Copyright (c) 2026 jiangzairan. All rights reserved.
+
+This repository is NOT open source. It is a personal project published for
+reference only. No permission is granted to use, copy, modify, merge, publish,
+distribute, sublicense, or sell this software or any part of it, except for
+viewing and forking within the GitHub platform as permitted by GitHub's Terms
+of Service.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF
+OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
