@@ -1,0 +1,16 @@
+- insert:
+    - id: web-share-gate
+      name: '@local/web-share-gate'
+      config:
+        enabled: true
+        host: 127.0.0.1
+        port: 25567
+        allowRemote: false
+        requirePasscode: false
+        passcode: ''
+        # 0 = 关掉浏览器就要重新登录（会话 cookie）；正数 = 该分钟数内无操作才失效
+        sessionMinutes: 0
+        # ↓ 改成你自己的路径：DSH 的工作区目录，以及每个账号工作区的存放根目录
+        sharedWorkspace: 'C:\Users\you\Documents\deepseek-harness\default-workspace'
+        workspaceRoot: 'C:\Users\you\Documents\deepseek-harness\gate-users'
+        sharedSessions: []

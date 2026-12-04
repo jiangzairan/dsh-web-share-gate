@@ -1,0 +1,21 @@
+{
+  "meta": {
+    "title": "Web share gate",
+    "description": "Publish a read-only, chat-only DSH endpoint on a configurable local port with per-session and per-workspace limits."
+  },
+  "panel.title": "Web share gate",
+  "panel.enabled": "Share enabled",
+  "panel.port": "Port",
+  "panel.workspace": "Allowed workspace",
+  "panel.sessions": "Shared sessions",
+  "panel.passcode": "Require passcode",
+  "panel.status.running": "Listening",
+  "panel.status.stopped": "Stopped",
+  "panel.open": "Open",
+  "panel.copy": "Copy link",
+  "panel.save": "Save",
+  "panel.audit": "Recent access",
+  "panel.noSessions": "No sessions shared yet",
+  "panel.conn": "connections",
+  "panel.hint": "Visitors can read the shared sessions and send messages. Everything else — files, terminals, plugins, settings, power — stays closed."
+}

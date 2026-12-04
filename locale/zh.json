@@ -1,0 +1,21 @@
+{
+  "meta": {
+    "title": "网页分享网关",
+    "description": "在可自定义的本地端口上发布只读、仅聊天的 DSH 入口，并按会话与工作区限制范围。"
+  },
+  "panel.title": "网页分享网关",
+  "panel.enabled": "启用分享",
+  "panel.port": "端口",
+  "panel.workspace": "允许访问的工作区",
+  "panel.sessions": "分享的会话",
+  "panel.passcode": "需要访问口令",
+  "panel.status.running": "监听中",
+  "panel.status.stopped": "已停止",
+  "panel.open": "打开",
+  "panel.copy": "复制链接",
+  "panel.save": "保存",
+  "panel.audit": "最近访问",
+  "panel.noSessions": "尚未分享任何会话",
+  "panel.conn": "个连接",
+  "panel.hint": "访客可以查看已分享的会话并发送消息。除此之外——文件、终端、插件、设置、关机——全部关闭。"
+}
