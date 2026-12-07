@@ -62,6 +62,7 @@ window.__ModuleLoader__.load({
         audit: 'Recent access',
         noAudit: 'No access yet',
         conn: 'connections',
+        throttleHint: 'Login failures are counted per account: 10 wrong tries lock that account for a minute. Other accounts are unaffected.',
         session: 'Login lasts',
         sessionHint: '0 = log in again after the browser closes (default). Any other number = that many idle minutes before the visitor has to log in again.',
         sessionMin: 'min',
@@ -113,6 +114,7 @@ window.__ModuleLoader__.load({
         audit: '最近访问',
         noAudit: '暂无访问记录',
         conn: '个连接',
+        throttleHint: '登录失败按账号计数：同一账号连错 10 次锁 1 分钟，其他账号不受影响。',
         session: '登录有效期',
         sessionHint: '填 0 = 关掉浏览器就要重新登录（默认）。填其它分钟数 = 该时长内无操作才失效。',
         sessionMin: '分钟',
@@ -510,7 +512,8 @@ window.__ModuleLoader__.load({
           h('span', { className: 'wsg-dim', style: { fontSize: 12 } }, String(users.length)),
           h('button', { className: 'wsg-btn wsg-primary', disabled: busy, onClick: openAdd }, t('addUser'))
         ),
-        h('div', { className: 'wsg-list' }, userRows)
+        h('div', { className: 'wsg-list' }, userRows),
+        h('div', { className: 'wsg-hint', style: { marginTop: 8 } }, t('throttleHint'))
       ))
 
       rows.push(h('div', { className: 'wsg-card', key: 'storage' },
