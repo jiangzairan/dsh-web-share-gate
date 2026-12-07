@@ -50,10 +50,12 @@
 
 **已经做的**
 
-- 账号口令、签名票据、登录失败限流（同一 IP 每分钟 10 次）
+- 账号口令、签名票据；登录失败按**账号**限流（每分钟 10 次），一个人猜错不会把其他人一起锁在门外
 - 网关自身命名空间（`/web-share-gate/*`、`/__gate/*`）禁止经代理访问，防止访客调用面板接口增删账号
-- `/api/file` 只允许读取「本人工作区」和 `%DSH_HOME%\attachments`，其余一律 403（DSH 原生的该接口不限制路径）
-- 登录页/自检页带 CSP、`X-Frame-Options: DENY`、`nosniff`、`no-referrer`
+- `/api/file` 只允许读取「本人工作区」和 `%DSH_HOME%\attachments`，其余一律 403；路径会先解码归一化，`/api/%66ile`、`//api/file` 这类变体同样拦下
+- 只接受 origin-form 请求目标：绝对形式（`GET http://x/`）和 `//host/path` 直接 400，避免解析器差异
+- 转发前剥掉逐跳头（`connection`、`te`、`transfer-encoding`…）和 `x-forwarded-*`、`forwarded`，访客无法伪造来源地址或连接行为
+- 登录页/自检页带 CSP、`X-Frame-Options: DENY`、`nosniff`、`no-referrer`；应用页带 `X-Frame-Options: SAMEORIGIN`，不能被别的站点套框
 - 面板接口只接受 `application/json`，并拒绝带网关中转标记的请求
 - 500 只返回 `internal error`，堆栈只进宿主日志
 

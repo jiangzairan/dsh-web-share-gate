@@ -1,6 +1,6 @@
 {
   "name": "@local/web-share-gate",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",

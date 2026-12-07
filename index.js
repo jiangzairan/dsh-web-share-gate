@@ -164,6 +164,31 @@ function isInternalPath(pathname) {
   return normalized.split('/').some((segment) => segment === 'web-share-gate')
 }
 
+/**
+ * Path as a router would most plausibly read it: decoded, lower-cased, duplicate
+ * slashes collapsed, trailing slash dropped. Route checks that compare a literal
+ * string use this so `/api/%66ile` or `//api/file/` cannot slip past them.
+ */
+function canonicalPath(pathname) {
+  let value = String(pathname ?? '/')
+  for (let round = 0; round < 3; round += 1) {
+    let decoded
+    try {
+      decoded = decodeURIComponent(value)
+    } catch {
+      break
+    }
+    if (decoded === value) break
+    value = decoded
+  }
+  const normalized = value
+    .replace(/\\/g, '/')
+    .replace(/\/{2,}/g, '/')
+    .replace(/\/+$/, '')
+    .toLowerCase()
+  return normalized || '/'
+}
+
 /** JSON that is safe to paste into an inline `<script>`. */
 function jsLiteral(value) {
   return JSON.stringify(value ?? '')
@@ -1492,7 +1517,7 @@ export function apply(ctx, config) {
    * store; refuse the rest before the request reaches upstream.
    */
   function fileRequestAllowed(url, access) {
-    if (url.pathname !== '/api/file') return true
+    if (canonicalPath(url.pathname) !== '/api/file') return true
     const raw = url.searchParams.get('path')
     if (raw === null || raw === '') return true
     let absolute
@@ -1511,7 +1536,17 @@ export function apply(ctx, config) {
     return roots.some((root) => Boolean(root) && (key === root || key.startsWith(`${root}/`)))
   }
 
-  function upstreamHeaders(req) {
+  /**
+   * Headers for one upstream request.
+   *
+   * Hop-by-hop headers are stripped (`connection`, `keep-alive`, `te`,
+   * `transfer-encoding`, …): they describe *this* hop and forwarding them lets a
+   * visitor influence how the upstream connection behaves. `x-forwarded-*` and
+   * `forwarded` go too — the gate is the only proxy in the chain, so a visitor
+   * must not be able to claim an address or a scheme. WebSocket handshakes keep
+   * `connection`/`upgrade` because those are the handshake itself.
+   */
+  function upstreamHeaders(req, forUpgrade = false) {
     const headers = {}
     for (const [key, value] of Object.entries(req.headers)) headers[key] = value
     headers.host = `${UPSTREAM_HOST}:${mainPort}`
@@ -1529,6 +1564,26 @@ export function apply(ctx, config) {
     delete headers['x-dsh-gate-token']
     delete headers['x-dsh-gate-relay']
     delete headers['accept-encoding']
+    for (const name of [
+      'expect',
+      'te',
+      'trailer',
+      'transfer-encoding',
+      'proxy-authenticate',
+      'proxy-authorization',
+      'proxy-connection',
+      'forwarded',
+      'x-forwarded-for',
+      'x-forwarded-host',
+      'x-forwarded-proto',
+      'x-forwarded-port',
+      'x-real-ip',
+    ]) delete headers[name]
+    if (!forUpgrade) {
+      delete headers.connection
+      delete headers['keep-alive']
+      delete headers.upgrade
+    }
     // Marks this request as "came through the visitor proxy". The panel API
     // refuses any request carrying it, as a second line of defence behind the
     // path block in handleInner.
@@ -1617,6 +1672,11 @@ export function apply(ctx, config) {
                 } catch {}
               }
               headers['vary'] = 'Accept-Encoding'
+              // The visitor is signed in, so a hostile page framing the gate
+              // could trick them into clicking its own UI. Only this origin may
+              // frame it; the app itself is unaffected (it can still frame
+              // whatever it likes).
+              headers['x-frame-options'] = 'SAMEORIGIN'
             } else {
               body = filterSessionPayload(raw, user, foreignSessionIds(access))
             }
@@ -1650,6 +1710,14 @@ export function apply(ctx, config) {
   }
 
   function proxyUpgrade(req, socket, head) {
+    const rawTarget = String(req.url ?? '/')
+    if (!rawTarget.startsWith('/') || rawTarget.startsWith('//')) {
+      try {
+        socket.write('HTTP/1.1 400 Bad Request\r\nconnection: close\r\n\r\n')
+      } catch {}
+      socket.destroy()
+      return
+    }
     const url = new URL(req.url ?? '/', 'http://gate.invalid')
     if (isInternalPath(url.pathname)) {
       try {
@@ -1669,7 +1737,7 @@ export function apply(ctx, config) {
       socket.destroy()
       return
     }
-    const headers = upstreamHeaders(req)
+    const headers = upstreamHeaders(req, true)
     const lines = [`${req.method} ${url.pathname}${url.search} HTTP/1.1`]
     for (const [key, value] of Object.entries(headers)) {
       if (Array.isArray(value)) for (const item of value) lines.push(`${key}: ${item}`)
@@ -2003,7 +2071,12 @@ export function apply(ctx, config) {
       const password = String(params.get('password') ?? '')
       const user = userByName(name)
       const ip = req.socket?.remoteAddress ?? ''
-      const lock = loginFailures.get(ip)
+      // Behind a tunnel every visitor arrives from 127.0.0.1, so an address-only
+      // bucket let one stranger lock every account out for a minute. Known
+      // accounts get their own bucket; unknown usernames share the per-address
+      // one, which is what still caps spraying.
+      const throttleKey = user ? `${ip}|${user.name}` : ip
+      const lock = loginFailures.get(throttleKey)
       if (lock && lock.count >= LOGIN_FAILURE_LIMIT && Date.now() - lock.at < LOGIN_WINDOW_MS) {
         record({ kind: 'denied', reason: 'throttle', path: url.pathname, ip })
         if (wantsJson) {
@@ -2022,7 +2095,11 @@ export function apply(ctx, config) {
         const entry = lock && Date.now() - lock.at < LOGIN_WINDOW_MS ? lock : { count: 0, at: Date.now() }
         entry.count += 1
         entry.at = Date.now()
-        loginFailures.set(ip, entry)
+        loginFailures.set(throttleKey, entry)
+        if (loginFailures.size > 500) {
+          const oldest = loginFailures.keys().next()
+          if (!oldest.done) loginFailures.delete(oldest.value)
+        }
         logLogin(name, false, req)
         record({ kind: 'denied', reason: 'password', user: name, path: url.pathname, ip })
         if (wantsJson) {
@@ -2035,7 +2112,7 @@ export function apply(ctx, config) {
         res.end(loginPage(next, '用户名或密码不正确', { kind: 'users', user: name }, tunnel))
         return
       }
-      loginFailures.delete(ip)
+      loginFailures.delete(throttleKey)
       user.lastLoginAt = new Date().toISOString()
       try {
         await ensureWorkspace(user)
@@ -2098,6 +2175,18 @@ export function apply(ctx, config) {
   }
 
   async function handleInner(req, res) {
+    // A browser only ever sends origin-form targets. Absolute-form
+    // (`GET http://x/ HTTP/1.1`) and network-path (`//host/path`) targets are
+    // parsed differently by `new URL()` — `//api/file` becomes host `api`,
+    // path `/file` — and that gap between parsers is where request smuggling
+    // and path-confusion bugs live. Refuse them instead of guessing.
+    const rawTarget = String(req.url ?? '/')
+    if (!rawTarget.startsWith('/') || rawTarget.startsWith('//')) {
+      record({ kind: 'denied', reason: 'bad-target', path: rawTarget.slice(0, 80), ip: req.socket?.remoteAddress })
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
+      res.end('bad request target')
+      return
+    }
     const url = new URL(req.url ?? '/', `http://${host}:${listeningPort ?? activePort}`)
 
     if (url.pathname === `${GATE_PREFIX}/login`) {
