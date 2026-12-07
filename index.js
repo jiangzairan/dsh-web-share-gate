@@ -850,6 +850,69 @@ const INJECT_JS = `(function(){
     }
     // 工作区选择器：隐藏按钮本身；若它独占一个外层容器，把空壳也收掉，
     // 这样后面的「模式」选择器自然顶到原来的位置（工具栏是 flex 布局时会自动回流）。
+    // ---- 工作区锁定 ---------------------------------------------------
+    // 空白会话还没有工作区时，DSH 把输入框本身变成「选择工作区」触发器
+    // （role=textbox + aria-label），点开是列出所有工作区的菜单。访客不该
+    // 看到这一步：自动点开并选中本账号的工作区，菜单里别人的工作区也点不到。
+    var lockBusy = false
+    var lockPickedAt = 0
+    function workspaceTrigger(){
+      // 结构化识别优先：空白会话里输入框带 aria-haspopup="menu"，
+      // 普通输入框没有。这样不依赖界面语言。
+      var nodes = document.querySelectorAll('[role="textbox"][aria-haspopup="menu"],button[aria-label]')
+      var fallback = null
+      for (var i=0;i<nodes.length;i++){
+        var el = nodes[i]
+        var structural = el.getAttribute('role') === 'textbox' && el.getAttribute('aria-haspopup') === 'menu'
+        var label = el.getAttribute('aria-label') || ''
+        if (!structural && label !== '选择工作区' && label !== 'Choose workspace') continue
+        if (el.getAttribute('aria-disabled') === 'true') continue
+        if (el.getClientRects && el.getClientRects().length === 0) continue
+        if (structural) return el
+        if (!fallback) fallback = el
+      }
+      return fallback
+    }
+    // 菜单是 portal 出去的，优先在 menu/listbox/dialog 里找；按文字精确匹配
+    // 工作区名，取最深的那个节点，点击事件会冒泡到条目自身的 handler。
+    function workspaceOption(){
+      var scopes = document.querySelectorAll('[role="menu"],[role="listbox"],[role="dialog"]')
+      for (var i=0;i<scopes.length;i++){
+        var nodes = scopes[i].querySelectorAll('*')
+        var best = null
+        for (var j=0;j<nodes.length;j++){
+          var el = nodes[j]
+          if (el.children && el.children.length > 0) continue
+          if (norm(el.textContent) !== WS_TITLE) continue
+          if (closestOf(el, '[role="treeitem"]')) continue
+          best = el
+        }
+        if (best) return best
+      }
+      return null
+    }
+    function lockWorkspace(){
+      if (lockBusy) return
+      // 选中之后留一段冷静期：万一 DSH 没把触发器收掉，也不至于每 3 秒
+      // 把菜单重新弹一次。
+      if (Date.now() - lockPickedAt < 8000) return
+      var trigger = workspaceTrigger()
+      if (!trigger) return
+      if (trigger.getAttribute('aria-expanded') === 'true') {
+        var pick = workspaceOption()
+        if (pick) { try { pick.click() } catch (e) {} ; lockPickedAt = Date.now() }
+        return
+      }
+      lockBusy = true
+      try { trigger.click() } catch (e) {}
+      setTimeout(function(){
+        lockBusy = false
+        var again = workspaceTrigger()
+        if (!again) return
+        var option = workspaceOption()
+        if (option) { try { option.click() } catch (e) {} ; lockPickedAt = Date.now() }
+      }, 450)
+    }
     function hideWorkspacePicker(){
       var pickers = document.querySelectorAll('button[aria-label="选择工作区"],button[aria-label="Select workspace"],button[aria-label="切换工作区"],button[aria-label="Switch workspace"]')
       for (var i=0;i<pickers.length;i++){
@@ -1004,6 +1067,7 @@ const INJECT_JS = `(function(){
       if (attempts > 2400) return
       if (!document.hidden){
         addLogout()
+        lockWorkspace()
         dismissNotice()
         hideOthers()
         hideAccount()
