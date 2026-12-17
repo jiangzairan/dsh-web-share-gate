@@ -146,7 +146,9 @@ window.__ModuleLoader__.load({
       '.wsg-btn{border:1px solid var(--dsw-alias-border-l2);background:transparent;color:inherit;border-radius:8px;padding:6px 14px;font-size:12px;cursor:pointer;white-space:nowrap}',
       '.wsg-btn:hover{border-color:var(--dsw-alias-brand-primary)}',
       '.wsg-btn:disabled{opacity:.45;cursor:not-allowed}',
-      '.wsg-primary{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:#fff}',
+      // DSH 0.3.0 起 brand-primary 在深色主题下是接近白色，写死 #fff 会白底白字；
+      // label-primary-foreground 是配套的前景色（浅色主题白、深色主题黑）。
+      '.wsg-primary{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground,#fff)}',
       '.wsg-list{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto;margin-top:10px}',
       '.wsg-item{display:flex;align-items:center;gap:10px;padding:7px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px}',
       '.wsg-mono{font-family:ui-monospace,monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
