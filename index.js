@@ -1300,6 +1300,35 @@ export function apply(ctx, config) {
   let mainPort = 0
   let minting
 
+  /**
+   * Signed login URL for this process's own web server.
+   *
+   * DSH 0.3.0 moved the launch token out of Connection: `authenticatedUrl()` is
+   * gone and the Token provider publishes its signed entry through the
+   * `webserver/entry-url` event instead. Ask for that entry first, then fall
+   * back to the old call so the same build still runs on 0.2.x.
+   */
+  function ownerLoginUrl(port) {
+    const base = `http://${UPSTREAM_HOST}:${port}/`
+    try {
+      const entries = []
+      ctx.emit(webServer, 'webserver/entry-url', base, entries)
+      const origin = new URL(base).origin
+      for (const entry of entries) {
+        const url = entry && typeof entry.url === 'string' ? entry.url : ''
+        if (!url) continue
+        try {
+          const parsed = new URL(url)
+          if (parsed.origin === origin && parsed.searchParams.get('token')) return url
+        } catch {}
+      }
+    } catch (error) {
+      ctx.logger?.warn?.(`web-share-gate: entry-url lookup failed: ${error?.message ?? error}`)
+    }
+    if (typeof connection.authenticatedUrl === 'function') return connection.authenticatedUrl(base)
+    return ''
+  }
+
   // ---- Owner credential of this process's own web server -----------------
   async function ensureOwner(force = false) {
     const port = webServer.port
@@ -1310,7 +1339,17 @@ export function apply(ctx, config) {
       if (!force || (ownerCookie && mainPort === port)) return
     }
     minting = (async () => {
-      const url = connection.authenticatedUrl(`http://${UPSTREAM_HOST}:${port}/`)
+      // 0.3.0 publishes the entry from the Token provider; during startup that
+      // provider may still be mounting, so give it a few seconds instead of
+      // failing the very first request.
+      let url = ''
+      for (let attempt = 0; attempt < 20 && !url; attempt += 1) {
+        url = ownerLoginUrl(port)
+        if (!url) await new Promise((resolve) => setTimeout(resolve, 150))
+      }
+      if (!url) {
+        throw new Error('web-share-gate: this DSH build publishes no owner login URL (0.3.0 needs the Token provider mounted)')
+      }
       const result = await httpGet(url)
       const raw = result.headers['set-cookie']
       const list = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]
@@ -2569,6 +2608,8 @@ export function apply(ctx, config) {
       webServer.register({
         kind: 'prefix',
         path: PANEL_PATH,
+        // DSH 0.3.0 defaults every route to 'required'; keep it explicit.
+        auth: 'required',
         handler: (req, res) => {
           handlePanel(req, res).catch((error) => {
             try {

@@ -70,6 +70,7 @@
 ## 兼容性
 
 - 宿主：DSH 自带的 Node（18+）。`server.closeAllConnections` 有存在性判断和超时兜底，旧版本也能正常停止。
+- DSH 版本：**0.2.x 与 0.3.x 都支持**。0.3.0 把 owner 登录票据从 `connection.authenticatedUrl()` 移到了 Token provider，插件改为通过 `webserver/entry-url` 事件取签名地址，旧接口作为回退保留。
 - 访客：注入脚本是 ES5，按需补 `fetch` / `Promise` / `closest` 等；缺失关键 API 时会显示「浏览器版本过低」而不是白屏。老内核没有在真机上逐一验证。
 
 ## 目录结构
