@@ -2483,7 +2483,7 @@ export function apply(ctx, config) {
   }
 
   // ---- Desktop panel API (owner page only) -------------------------------
-  async function handlePanel(req, res) {
+  async function handlePanel(req, res, peer) {
     // Belt and braces: `handleInner` already 404s the panel namespace, but if a
     // future route shape slips past that check the relay marker still stops a
     // visitor from managing accounts with the owner's own cookie.
@@ -2492,11 +2492,24 @@ export function apply(ctx, config) {
       res.end(JSON.stringify({ ok: false, error: 'not available through the share gate' }))
       return
     }
-    const admission = connection.admit(req)
-    if (admission && 'rejection' in admission) {
-      res.writeHead(admission.rejection)
-      res.end()
-      return
+    // DSH 0.3.0 hands the admitted Peer to the handler and its `admit()` reaches
+    // into `connection.authentication`, which throws unless that nested service
+    // was injected. The route already declares `auth: 'required'`, so use the
+    // Peer it passes and only admit by hand on older hosts, which pass none.
+    if (peer === undefined) {
+      try {
+        const admission = connection.admit(req)
+        if (admission && 'rejection' in admission) {
+          res.writeHead(admission.rejection)
+          res.end()
+          return
+        }
+      } catch (error) {
+        ctx.logger?.warn?.(`web-share-gate: panel admission failed: ${error?.message ?? error}`)
+        res.writeHead(403, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        res.end(JSON.stringify({ ok: false, error: 'forbidden' }))
+        return
+      }
     }
 
     // Only JSON is accepted. Without this a cross-site `no-cors` POST with a
@@ -2610,8 +2623,8 @@ export function apply(ctx, config) {
         path: PANEL_PATH,
         // DSH 0.3.0 defaults every route to 'required'; keep it explicit.
         auth: 'required',
-        handler: (req, res) => {
-          handlePanel(req, res).catch((error) => {
+        handler: (req, res, peer) => {
+          handlePanel(req, res, peer).catch((error) => {
             try {
               res.writeHead(500, { 'content-type': 'application/json' })
               res.end(JSON.stringify({ ok: false, error: error?.message ?? 'internal error' }))
