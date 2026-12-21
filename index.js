@@ -41,6 +41,21 @@ const COOKIE_MAX_AGE = 60 * 60 * 24 * 30
 const SESSION_FALLBACK_MS = 12 * 60 * 60 * 1000
 const SESSION_MINUTES_MAX = 60 * 24 * 30
 const USERNAME_PATTERN = /^[A-Za-z0-9_\u4e00-\u9fa5.-]{1,20}$/
+
+/**
+ * A user name doubles as a directory name under the workspace root, so the
+ * pattern alone is not enough: `.` and `..` match it, and Windows silently
+ * strips a trailing dot (two accounts would share one folder). Keep names to
+ * something that can only ever be one plain child directory.
+ */
+function isSafeUserName(name) {
+  const value = String(name ?? '')
+  if (!USERNAME_PATTERN.test(value)) return false
+  if (value === '.' || value === '..') return false
+  if (value.endsWith('.')) return false
+  if (value.startsWith('.')) return false
+  return true
+}
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url))
 const PASSWORD_MIN = 4
 const LOGIN_WINDOW_MS = 60_000
@@ -1240,7 +1255,8 @@ export function apply(ctx, config) {
    */
   const users = (Array.isArray(saved.users) ? saved.users : [])
     .filter((entry) => entry && typeof entry.name === 'string'
-      && typeof entry.salt === 'string' && typeof entry.hash === 'string')
+      && typeof entry.salt === 'string' && typeof entry.hash === 'string'
+      && isSafeUserName(entry.name))
     .map((entry) => ({
       name: entry.name,
       salt: entry.salt,
@@ -1389,10 +1405,15 @@ export function apply(ctx, config) {
     return SESSION_FALLBACK_MS
   }
 
+  /** Password fingerprint carried by a session ticket; changes when the password does. */
+  function tokenVersion(user) {
+    return String(user.hash ?? '').slice(0, 16)
+  }
+
   function issueToken(user, ttlMs = sessionTtlMs()) {
     const now = Date.now()
     const payload = Buffer.from(
-      JSON.stringify({ u: user.name, iat: now, exp: now + ttlMs }),
+      JSON.stringify({ u: user.name, v: tokenVersion(user), iat: now, exp: now + ttlMs }),
       'utf8',
     ).toString('base64url')
     const mac = createHmac('sha256', authSecret).update(payload).digest('base64url')
@@ -1428,6 +1449,10 @@ export function apply(ctx, config) {
     if (!Number.isFinite(data.exp) || Number(data.exp) < Date.now()) return undefined
     const user = userByName(data.u)
     if (!user) return undefined
+    // Binding the ticket to the current password hash means a password reset
+    // signs every older ticket for that account out, which is what a user
+    // changing their password expects.
+    if (typeof data.v !== 'string' || data.v !== tokenVersion(user)) return undefined
     return { user, exp: Number(data.exp) }
   }
 
@@ -1469,9 +1494,20 @@ export function apply(ctx, config) {
     } catch {}
   }
 
+  /** True when `candidate` is exactly one child directory of the workspace root. */
+  function isDirectChildOfRoot(candidate) {
+    const target = cleanPathKey(resolvePath(candidate))
+    const root = cleanPathKey(resolvePath(workspaceRoot))
+    if (!target || !root) return false
+    return cleanPathKey(dirname(target)) === root && target !== root
+  }
+
   /** Create `<workspaceRoot>/<name>` and register it with DSH (idempotent). */
   async function ensureWorkspace(user) {
     const directory = join(workspaceRoot, user.name)
+    if (!isDirectChildOfRoot(directory)) {
+      throw new Error('web-share-gate: 用户名不能作为工作区目录名')
+    }
     await makeDirectory(directory, { recursive: true })
     user.workspace = directory
     const registry = ctx.workspaceRegistry
@@ -1520,9 +1556,9 @@ export function apply(ctx, config) {
 
   /** Recursively delete one account's workspace directory — path-guarded. */
   async function removeUserDirectory(directory, name) {
-    const target = cleanPathKey(directory)
-    const expected = cleanPathKey(join(workspaceRoot, name))
-    if (!target || target !== expected) {
+    const target = cleanPathKey(resolvePath(directory))
+    const expected = cleanPathKey(resolvePath(join(workspaceRoot, name)))
+    if (!target || target !== expected || !isDirectChildOfRoot(directory)) {
       throw new Error('web-share-gate: 拒绝删除：目标不在当前工作区根目录下')
     }
     if (!existsSync(directory)) return false
@@ -1691,9 +1727,19 @@ export function apply(ctx, config) {
     // refuses any request carrying it, as a second line of defence behind the
     // path block in handleInner.
     headers['x-dsh-gate-relay'] = '1'
+    // A visitor must not be able to shadow the owner credential by sending a
+    // cookie with the same name: drop any visitor cookie whose name the owner
+    // cookie also uses, then append the owner cookie last.
+    const ownerNames = new Set(
+      String(ownerCookie || '')
+        .split(';')
+        .map((part) => part.split('=')[0].trim())
+        .filter(Boolean),
+    )
     const cookies = []
     for (const [key, value] of Object.entries(parseCookies(headers.cookie))) {
       if (key === PASSCODE_COOKIE || key === SESSION_COOKIE) continue
+      if (ownerNames.has(key)) continue
       cookies.push(`${key}=${value}`)
     }
     if (ownerCookie) cookies.push(ownerCookie)
@@ -1745,8 +1791,10 @@ export function apply(ctx, config) {
         const access = req.gateAccess
         const user = access?.kind === 'user' ? access.user : undefined
         const wantsHtml = req.method === 'GET' && contentType.includes('text/html')
+        // Match on the decoded, lower-cased path we actually forward, so a
+        // variant spelling of `/api` cannot carry an unfiltered session list.
         const wantsJson = Boolean(user) && contentType.includes('application/json')
-          && String(req.url ?? '').startsWith('/api')
+          && canonicalPath(target.pathname).startsWith('/api')
         if (wantsHtml || wantsJson) {
           const limit = wantsHtml ? 8 * 1024 * 1024 : 4 * 1024 * 1024
           const chunks = []
@@ -2062,8 +2110,8 @@ export function apply(ctx, config) {
     },
     async addUser(name, password) {
       const clean = normalizeName(name)
-      if (!USERNAME_PATTERN.test(clean)) {
-        throw new Error('web-share-gate: 用户名只能用中英文、数字、下划线、点和短横线（1–20 个字符）')
+      if (!isSafeUserName(clean)) {
+        throw new Error('web-share-gate: 用户名只能用中英文、数字、下划线、点和短横线（1–20 个字符），且不能以点开头或结尾')
       }
       if (String(password ?? '').length < PASSWORD_MIN) {
         throw new Error(`web-share-gate: 密码至少 ${PASSWORD_MIN} 位`)
